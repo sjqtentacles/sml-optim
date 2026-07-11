@@ -44,6 +44,31 @@ val r = Optim.minimize bowl NONE { x0 = [0.0,0.0], iters = 200, tol = 1e~8 }
 #converged r   (* true *)
 ```
 
+## Example
+
+`make example` builds and runs [`examples/demo.sml`](examples/demo.sml), which
+minimizes a fixed convex bowl with `numGrad`, `lineSearch`, `gd`, `momentum`,
+`adam`, and `minimize`, then minimizes the Rosenbrock function with
+`nelderMead`, all from literal fixed starting points (output is
+byte-identical under MLton and Poly/ML):
+
+```
+Bowl f(x,y) = (x-3)^2 + (y+2)^2, known minimum (3, -2):
+
+  numGrad at (1,1)    = [~4.000000, 6.000000]
+  gradBowl at (1,1)   = [~4.000000, 6.000000]
+  lineSearch step from (0,0) along -grad = 0.500000
+
+  gd (step 0.1, 50 iters)      -> x = [2.999957, ~1.999971], f = 0.000000
+  momentum (lr .1 mu .8)       -> x = [3.000000, ~2.000000], f = 0.000000, iters = 200, converged = false
+  adam (lr .1)                 -> x = [3.000000, ~2.000000], f = 0.000000, iters = 461, converged = true
+  minimize (line search, numGrad) -> x = [3.000000, ~2.000000], f = 0.000000, iters = 1, converged = true
+
+Rosenbrock f(x,y) = (1-x)^2 + 100(y-x^2)^2, known minimum (1,1):
+
+  nelderMead (simplex at origin) -> x = [1.000007, 1.000015], f = 0.000000
+```
+
 ## Scope and limitations
 
 - Unconstrained minimization only — no bounds, equality, or inequality
@@ -86,6 +111,8 @@ lib/github.com/sjqtentacles/sml-optim/
   optim.sig
   optim.sml    gradient descent, momentum, Adam, line search, Nelder-Mead
   optim.mlb
+examples/
+  demo.sml     bowl minimized by gd/momentum/adam/minimize; Rosenbrock by Nelder-Mead
 test/
   test.sml     momentum/Adam/line-search/minimize on a bowl, Nelder-Mead, Rosenbrock
 ```
