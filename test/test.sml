@@ -71,4 +71,87 @@ fun run () = let
              { x0 = [~1.0,1.0], lr = 0.01, beta1 = 0.9, beta2 = 0.999
              , eps = 1E~8, iters = 20000, tol = 1E~6 }
   val () = check "rosenbrock adam value small" (#value rr < 1E~2)
+
+  fun raisesDim name thunk =
+    check name ((ignore (thunk ()); false) handle O.Dimension _ => true | _ => false)
+  fun square [x] = x * x
+    | square _ = raise Fail "dim"
+  fun near (tol, xs, ys) =
+    ListPair.allEq (fn (a, b) => Real.abs (a - b) <= tol) (xs, ys)
+
+  val () = section "Nelder-Mead does not stop on a simplex that straddles the minimum"
+  val () = check "2-D, all vertices at f = 1"
+             (near (1E~4, [3.0, ~2.0],
+                    O.nelderMead bowl [[2.0,~2.0],[4.0,~2.0],[3.0,~1.0]] 1E~12))
+  val () = check "1-D, vertices at -1 and 1"
+             (near (1E~4, [0.0], O.nelderMead square [[~1.0],[1.0]] 1E~12))
+  val () = check "converged simplex at a large coordinate"
+             (near (1E2, [1.0E9],
+                    O.nelderMead (fn [x] => square [(x - 1.0E9) / 1.0E6] | _ => raise Fail "dim")
+                                 [[0.0],[1.0E8]] 1E~10))
+
+  val () = section "dimension mismatches raise Dimension"
+  fun sumSq v = List.foldl (fn (a, s) => s + a * a) 0.0 v
+  fun short v = [2.0 * hd v]
+  val x2 = [1.0, 2.0]
+  val () = raisesDim "gd" (fn () => O.gd sumSq short x2 0.1 1)
+  val () = raisesDim "momentum" (fn () =>
+             O.momentum sumSq short { x0 = x2, lr = 0.1, mu = 0.0, iters = 3, tol = 1E~9 })
+  val () = raisesDim "adam" (fn () =>
+             O.adam sumSq short { x0 = x2, lr = 0.1, beta1 = 0.9, beta2 = 0.999
+                                , eps = 1E~8, iters = 3, tol = 1E~9 })
+  val () = raisesDim "minimize" (fn () =>
+             O.minimize sumSq (SOME short) { x0 = x2, iters = 3, tol = 1E~9 })
+  val () = raisesDim "lineSearch gradient" (fn () =>
+             O.lineSearch sumSq [2.0] 1E~4 x2 [~2.0,~4.0] { t0 = 1.0, tmin = 1E~10 })
+  val () = raisesDim "lineSearch direction" (fn () =>
+             O.lineSearch sumSq [2.0,4.0] 1E~4 x2 [~2.0] { t0 = 1.0, tmin = 1E~10 })
+  val () = raisesDim "nelderMead with too few vertices" (fn () =>
+             O.nelderMead bowl [[0.0,0.0],[1.0,0.0]] 1E~12)
+  val () = raisesDim "nelderMead with a short vertex" (fn () =>
+             O.nelderMead sumSq [[0.0,0.0],[1.0],[0.0,1.0]] 1E~12)
+  val () = raisesDim "nelderMead with an empty simplex" (fn () =>
+             O.nelderMead bowl [] 1E~12)
+
+  val () = section "minimize with a numerical gradient far from the origin"
+  fun far [x] = (x - 1.0E12) * (x - 1.0E12)
+    | far _ = raise Fail "dim"
+  val rf = O.minimize far NONE { x0 = [1.0E11], iters = 200, tol = 1E~8 }
+  val () = check "moves to x near 1E12" (near (1.0, [1.0E12], #x rf))
+
+  val () = section "step and iteration limits"
+  (* the gradient gives up instead of letting a runaway loop hang the suite *)
+  val calls = ref 0
+  fun limited v = (calls := !calls + 1;
+                   if !calls > 1000 then raise Fail "runaway" else List.map (fn _ => 0.0) v)
+  val () = check "gd with a negative step count returns x0"
+             (near (0.0, [5.0], O.gd square limited [5.0] 0.1 ~1) handle Fail _ => false)
+  val r1 = O.minimize bowl (SOME bowlGrad) { x0 = [0.0,0.0], iters = 1, tol = 1E~8 }
+  val () = checkBool "minimize converged on the last step" (true, #converged r1)
+  val () = checkInt "minimize iters" (1, #iters r1)
+  val r0 = O.minimize bowl (SOME bowlGrad) { x0 = [0.0,0.0], iters = 0, tol = 1E~8 }
+  val () = checkBool "minimize capped before the minimum" (false, #converged r0)
+  val () = checkInt "minimize capped iters" (0, #iters r0)
+  val () = checkBool "momentum starting at the minimum" (true, #converged
+             (O.momentum bowl bowlGrad { x0 = [3.0,~2.0], lr = 0.1, mu = 0.0
+                                       , iters = 0, tol = 1E~8 }))
+  val () = checkBool "adam starting at the minimum" (true, #converged
+             (O.adam bowl bowlGrad { x0 = [3.0,~2.0], lr = 0.1, beta1 = 0.9, beta2 = 0.999
+                                   , eps = 1E~8, iters = 0, tol = 1E~8 }))
+
+  val () = section "line search failure"
+  val () = checkReal "ascent direction gives 0" (0.0,
+             O.lineSearch square [2.0] 1.0E~4 [1.0] [2.0] { t0 = 1.0, tmin = 1.0E~3 })
+  val () = checkReal "a step equal to tmin is accepted" (0.5,
+             O.lineSearch square [2.0] 1.0E~4 [1.0] [~2.0] { t0 = 1.0, tmin = 0.5 })
+  val evals = ref 0
+  fun undefined _ = (evals := !evals + 1;
+                     if !evals > 5000 then raise Fail "runaway" else 0.0 / 0.0)
+  val () = check "terminates on NaN with tmin = 0"
+             (Real.== (0.0, O.lineSearch undefined [2.0] 1.0E~4 [1.0] [~2.0]
+                              { t0 = 1.0, tmin = 0.0 }) handle Fail _ => false)
+  val rw = O.minimize square (SOME (List.map (fn x => ~2.0 * x)))
+             { x0 = [1.0], iters = 50, tol = 1E~8 }
+  val () = checkInt "minimize stops at the first failed search" (0, #iters rw)
+  val () = checkBool "and reports no convergence" (false, #converged rw)
 in Harness.run () end end

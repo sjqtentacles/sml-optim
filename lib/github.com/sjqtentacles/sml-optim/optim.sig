@@ -2,25 +2,37 @@ signature OPTIM =
 sig
   type vec = real list
 
+  (* Raised when a gradient, direction or simplex does not match the dimension
+     of the problem. *)
+  exception Dimension of string
+
   (* A worked example objective (and its known minimiser (1,1)). *)
   val rosenbrock : vec -> real
 
-  (* Plain fixed-step gradient descent for `n` steps (unchanged). *)
+  (* Plain fixed-step gradient descent for `n` steps; `x0` itself when
+     n <= 0. *)
   val gd : (vec -> real) -> (vec -> vec) -> vec -> real -> int -> vec
 
-  (* Nelder-Mead downhill simplex (unchanged): best vertex after convergence. *)
+  (* Nelder-Mead downhill simplex: best vertex after convergence. The start
+     simplex must hold dim+1 vertices of length dim. Stops when the objective
+     values differ by less than `tol` and the vertices lie within sqrt tol of
+     each other (relative to their size when it exceeds 1), or after 1000
+     iterations. *)
   val nelderMead : (vec -> real) -> vec list -> real -> vec
 
-  (* The outcome of an iterative optimiser. *)
+  (* The outcome of an iterative optimiser. `converged` is true exactly when
+     the gradient norm at `x` is below `tol`, also if `x` was reached on the
+     last allowed iteration. *)
   type result = { x : vec, value : real, iters : int, converged : bool }
 
   (* Central-difference numerical gradient of `f` at `x` with step `h`. *)
   val numGrad : (vec -> real) -> real -> vec -> vec
 
   (* Backtracking (Armijo) line search along direction `dir` from `x`: starting
-     from step `t0`, halve until f(x + t*dir) <= f(x) + c*t*(grad . dir), or the
-     step underflows `tmin`. Returns the accepted step length. `dir` should be a
-     descent direction (typically the negative gradient). *)
+     from step `t0`, halve until f(x + t*dir) <= f(x) + c*t*(grad . dir), and
+     return that step length. Returns 0.0 if no step of at least `tmin` is
+     acceptable. `dir` should be a descent direction (typically the negative
+     gradient). *)
   val lineSearch : (vec -> real)        (* f *)
                  -> vec -> real          (* gradient at x, Armijo constant c *)
                  -> vec -> vec            (* x, dir *)
@@ -40,7 +52,10 @@ sig
            -> result
 
   (* Gradient descent with an Armijo backtracking line search each step; uses a
-     numerical gradient if none is supplied. Stops on small gradient norm. *)
+     numerical gradient if none is supplied (central differences with step
+     1E~6 * max (1, |x_i|), so a gradient below the rounding error of `f`
+     divided by that step is not resolved). Stops on small gradient norm, or
+     with `converged = false` when the line search finds no acceptable step. *)
   val minimize : (vec -> real) -> (vec -> vec) option
                -> { x0 : vec, iters : int, tol : real }
                -> result
