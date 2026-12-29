@@ -26,13 +26,14 @@ struct
     in loop (x0, n) end
   (* Nelder-Mead downhill-simplex minimisation.
 
-     `simplex0` must hold dim+1 distinct vertices for a dim-dimensional
-     problem; anything else raises `Dimension`.  `tol` is the convergence
+     `simplex0` should hold dim+1 distinct vertices for a dim-dimensional
+     problem; fewer raise `Dimension`, more are used as they are.  `tol` is the convergence
      threshold on the spread of objective values across the simplex.  Equal
      objective values alone do not mean convergence (the vertices may straddle
      the minimum), so every vertex must also lie within sqrt tol of the first
-     one, relative to that vertex's size when it exceeds 1.  Standard coefficients are used: reflection 1,
-     expansion 2, contraction 1/2, shrink 1/2.  Returns the best vertex. *)
+     one, relative to that vertex's size when it exceeds 1.  Standard
+     coefficients are used: reflection 1, expansion 2, contraction 1/2,
+     shrink 1/2.  Returns the best vertex. *)
   fun nelderMead (f : vec -> real) (simplex0 : vec list) (tol : real) : vec =
     let
       val maxIter = 1000
@@ -41,11 +42,10 @@ struct
       fun vscale s v = List.map (fn x => s * x) v
       val dim = case simplex0 of
                     [] => raise Dimension "nelderMead: empty simplex"
-                  | [] :: _ => raise Dimension "nelderMead: zero-dimensional vertex"
                   | p :: _ => List.length p
       val () = List.app (fn p => checkDim "nelderMead: vertex" (dim, p)) simplex0
-      val () = if List.length simplex0 = dim + 1 then ()
-               else raise Dimension ("nelderMead: expected "
+      val () = if List.length simplex0 > dim then ()
+               else raise Dimension ("nelderMead: expected at least "
                                      ^ Int.toString (dim + 1) ^ " vertices, got "
                                      ^ Int.toString (List.length simplex0))
 
@@ -75,7 +75,7 @@ struct
 
       fun loop s 0 = s
         | loop s iter =
-          if spread s < tol andalso small s then s
+          if dim = 0 orelse (spread s < tol andalso small s) then s
           else
           let
             val sorted = sortS s                 (* ascending: best first *)
@@ -115,25 +115,30 @@ struct
   fun vdot a b = List.foldl (op +) 0.0 (ListPair.map (fn (x,y) => x * y) (a, b))
   fun vnorm v = Math.sqrt (vdot v v)
 
-  (* Central differences; `stepOf xi` is the step used for a coordinate xi. *)
+  (* Central differences; for a coordinate xi, `stepOf xi` is the step and the
+     distance between the two points. *)
   fun diffGrad f stepOf x =
     let val xs = Vector.fromList x
         val n = Vector.length xs
     in
       List.tabulate (n, fn i =>
         let
-          val h = stepOf (Vector.sub (xs, i))
+          val (h, width) = stepOf (Vector.sub (xs, i))
           fun bump d = List.tabulate (n, fn j =>
                          if j = i then Vector.sub (xs, j) + d else Vector.sub (xs, j))
-        in (f (bump h) - f (bump (~h))) / (2.0 * h) end)
+        in (f (bump h) - f (bump (~h))) / width end)
     end
 
-  fun numGrad f h x = diffGrad f (fn _ => h) x
+  fun numGrad f h x = diffGrad f (fn _ => (h, 2.0 * h)) x
 
-  (* The step grows with coordinates larger than 1, so that it never drops
-     below one ulp of the coordinate (which would give a false zero). *)
-  fun numGradRel f h x =
-    diffGrad f (fn xi => h * Real.max (1.0, Real.abs xi)) x
+  (* Step 1E~6, except that beyond 1E7 it grows with the coordinate, to stay
+     well above one ulp of it (below that the difference is a false zero). It
+     is kept that small because `f` may vary quickly at a large coordinate, so
+     the distance is taken after rounding. *)
+  fun numGradRel f x =
+    diffGrad f (fn xi =>
+      let val h = Real.max (1.0E~6, 1.0E~13 * Real.abs xi)
+      in (h, (xi + h) - (xi - h)) end) x
 
   fun lineSearch f g c x dir { t0, tmin } =
     let
@@ -197,7 +202,7 @@ struct
 
   fun minimize f gOpt { x0, iters, tol } =
     let
-      val g = case gOpt of SOME g => g | NONE => numGradRel f 1.0E~6
+      val g = case gOpt of SOME g => g | NONE => numGradRel f
       fun loop (x, i) =
           let val gr = gradAt "minimize" g x
           in
@@ -208,7 +213,7 @@ struct
             else
               let
                 val dir = vscale (~1.0) gr        (* steepest descent *)
-                val t = lineSearch f gr 1.0E~4 x dir { t0 = 1.0, tmin = 1.0E~12 }
+                val t = lineSearch f gr 1.0E~4 x dir { t0 = 1.0, tmin = 1.0E~13 }
               in
                 (* no step decreases f: every later iteration would repeat
                    the same failed search *)

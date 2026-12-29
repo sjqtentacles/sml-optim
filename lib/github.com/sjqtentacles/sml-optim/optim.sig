@@ -14,7 +14,7 @@ sig
   val gd : (vec -> real) -> (vec -> vec) -> vec -> real -> int -> vec
 
   (* Nelder-Mead downhill simplex: best vertex after convergence. The start
-     simplex must hold dim+1 vertices of length dim. Stops when the objective
+     simplex must hold at least dim+1 vertices of length dim. Stops when the objective
      values differ by less than `tol` and the vertices lie within sqrt tol of
      each other (relative to their size when it exceeds 1), or after 1000
      iterations. *)
@@ -53,7 +53,7 @@ sig
 
   (* Gradient descent with an Armijo backtracking line search each step; uses a
      numerical gradient if none is supplied (central differences with step
-     1E~6 * max (1, |x_i|), so a gradient below the rounding error of `f`
+     max (1E~6, 1E~13 * |x_i|), so a gradient below the rounding error of `f`
      divided by that step is not resolved). Stops on small gradient norm, or
      with `converged = false` when the line search finds no acceptable step. *)
   val minimize : (vec -> real) -> (vec -> vec) option

@@ -90,6 +90,12 @@ fun run () = let
                     O.nelderMead (fn [x] => square [(x - 1.0E9) / 1.0E6] | _ => raise Fail "dim")
                                  [[0.0],[1.0E8]] 1E~10))
 
+  val () = check "more than dim+1 vertices"
+             (near (1E~4, [3.0, ~2.0],
+                    O.nelderMead bowl [[0.0,0.0],[1.0,0.0],[0.0,1.0],[1.0,1.0],[2.0,3.0]] 1E~12))
+  val () = check "zero-dimensional problem"
+             (null (O.nelderMead (fn _ => 1.0) [[]] 1E~12))
+
   val () = section "dimension mismatches raise Dimension"
   fun sumSq v = List.foldl (fn (a, s) => s + a * a) 0.0 v
   fun short v = [2.0 * hd v]
@@ -118,6 +124,15 @@ fun run () = let
     | far _ = raise Fail "dim"
   val rf = O.minimize far NONE { x0 = [1.0E11], iters = 200, tol = 1E~8 }
   val () = check "moves to x near 1E12" (near (1.0, [1.0E12], #x rf))
+
+  (* e^d - d with d = x - c: minimum at d = 0, very lopsided *)
+  fun lopsided c [x] = Math.exp (x - c) - (x - c)
+    | lopsided _ _ = raise Fail "dim"
+  fun lopsidedAt c =
+    let val r = O.minimize (lopsided c) NONE { x0 = [c + 1.0], iters = 100, tol = 1E~4 }
+    in #converged r andalso near (1E~3, [c], #x r) end
+  val () = check "the step stays small at x near 1E6" (lopsidedAt 1.0E6)
+  val () = check "the step stays small at x near 1E8" (lopsidedAt 1.0E8)
 
   val () = section "step and iteration limits"
   (* the gradient gives up instead of letting a runaway loop hang the suite *)
@@ -150,6 +165,10 @@ fun run () = let
   val () = check "terminates on NaN with tmin = 0"
              (Real.== (0.0, O.lineSearch undefined [2.0] 1.0E~4 [1.0] [~2.0]
                               { t0 = 1.0, tmin = 0.0 }) handle Fail _ => false)
+  (* only steps below 1E~12 are acceptable here *)
+  val rs = O.minimize (fn [x] => 1.0E12 * x * x | _ => raise Fail "dim")
+             (SOME (List.map (fn x => 2.0E12 * x))) { x0 = [1.0], iters = 1000, tol = 1E~8 }
+  val () = checkBool "minimize on a very steep bowl" (true, #converged rs)
   val rw = O.minimize square (SOME (List.map (fn x => ~2.0 * x)))
              { x0 = [1.0], iters = 50, tol = 1E~8 }
   val () = checkInt "minimize stops at the first failed search" (0, #iters rw)

@@ -33,12 +33,13 @@ Optim.minimize f gradOpt { x0, iters, tol }    (* GD + line search -> result *)
 - `lineSearch` halves the step from `t0` until the Armijo sufficient-decrease
   condition holds; it returns `0.0` when no step of at least `tmin` does.
 - `minimize` runs steepest descent with a backtracking line search each step;
-  pass `NONE` for the gradient to use central differences with a step relative
-  to the size of each coordinate. It stops with `converged = false` when the
+  pass `NONE` for the gradient to use central differences with step `1E~6`
+  (larger for coordinates beyond `1E7`). It stops with `converged = false` when the
   line search fails.
 - `nelderMead` runs the reflection / expansion / contraction / shrink iteration
   until the spread of objective values falls below `tol` and the vertices lie
-  within `sqrt tol` of each other. The start simplex needs `dim + 1` vertices.
+  within `sqrt tol` of each other. The start simplex needs at least
+  `dim + 1` vertices.
 - A gradient, direction or simplex of the wrong dimension raises
   `Optim.Dimension`.
 
