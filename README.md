@@ -26,15 +26,22 @@ Optim.adam f g { x0, lr, beta1, beta2, eps, iters, tol }  (* -> result *)
 Optim.minimize f gradOpt { x0, iters, tol }    (* GD + line search -> result *)
 ```
 
-- `gd` takes `iters` fixed-step steps in the negative gradient direction.
+- `gd` takes `iters` fixed-step steps in the negative gradient direction
+  (none when `iters <= 0`).
 - `momentum`/`adam` iterate their respective update rules, stopping early when
   the gradient norm falls below `tol` (reported via `#converged`).
 - `lineSearch` halves the step from `t0` until the Armijo sufficient-decrease
-  condition holds (or the step underflows `tmin`).
+  condition holds; it returns `0.0` when no step of at least `tmin` does.
 - `minimize` runs steepest descent with a backtracking line search each step;
-  pass `NONE` for the gradient to use `numGrad`.
+  pass `NONE` for the gradient to use central differences with step `1E~6`
+  (larger for coordinates beyond `1E7`). It stops with `converged = false` when the
+  line search fails.
 - `nelderMead` runs the reflection / expansion / contraction / shrink iteration
-  until the simplex spread falls below `tol`.
+  until the spread of objective values falls below `tol` and the vertices lie
+  within `sqrt tol` of each other. The start simplex needs at least
+  `dim + 1` vertices.
+- A gradient, direction or simplex of the wrong dimension raises
+  `Optim.Dimension`.
 
 ```sml
 fun bowl [x,y] = (x-3.0)*(x-3.0) + (y+2.0)*(y+2.0) | bowl _ = raise Fail "dim"
@@ -60,13 +67,13 @@ Bowl f(x,y) = (x-3)^2 + (y+2)^2, known minimum (3, -2):
   lineSearch step from (0,0) along -grad = 0.500000
 
   gd (step 0.1, 50 iters)      -> x = [2.999957, ~1.999971], f = 0.000000
-  momentum (lr .1 mu .8)       -> x = [3.000000, ~2.000000], f = 0.000000, iters = 200, converged = false
+  momentum (lr .1 mu .8)       -> x = [3.000000, ~2.000000], f = 0.000000, iters = 200, converged = true
   adam (lr .1)                 -> x = [3.000000, ~2.000000], f = 0.000000, iters = 461, converged = true
   minimize (line search, numGrad) -> x = [3.000000, ~2.000000], f = 0.000000, iters = 1, converged = true
 
 Rosenbrock f(x,y) = (1-x)^2 + 100(y-x^2)^2, known minimum (1,1):
 
-  nelderMead (simplex at origin) -> x = [1.000007, 1.000015], f = 0.000000
+  nelderMead (simplex at origin) -> x = [1.000001, 1.000002], f = 0.000000
 ```
 
 ## Scope and limitations
